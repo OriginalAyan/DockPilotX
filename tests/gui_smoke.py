@@ -505,6 +505,22 @@ n2 = hy.fix_termini(session, m, [{"chain": "A", "kind": "N", "number": 1, "real"
 left = [a for a in r1.atoms["N"].neighbors if hy._is_h(a)]
 assert len(left) == 1 and left[0].name == "H" and abs(left[0].coord[0] + 0.5) < 1e-9, [(a.name, a.coord) for a in left]
 assert "closest to a planar amide" in logs_h[-2], logs_h[-3:]
+# all candidates pyramidal (about 110 deg): the tool places a planar hydrogen itself
+import types as _t2
+_m2 = _t2.ModuleType("chimerax.atomic.struct_edit"); _placed = []
+def _add2(name, el, res, pos, bonded_to=None): a = FA(el, bonded_to, name); a.coord = [float(x) for x in pos]; res.atoms[name] = a; _placed.append((name, a)); return a
+_m2.add_atom = _add2; sys.modules["chimerax.atomic.struct_edit"] = _m2
+m, r1, r2 = build_model(False, False)
+r1.atoms["N"].coord = [0.0, 0.0, 0.0]; r1.atoms["CA"].coord = [1.46, 0.0, 0.0]; r1.atoms["C"].coord = [1.9, 1.4, 0.0]
+def addh_three(sess, text):
+    for k, (x, y, z) in enumerate(((-0.342, 0.9397, 0.0), (-0.342, -0.4698, 0.8138), (-0.342, -0.4698, -0.8138))):
+        a = FA("H", r1.atoms["N"], "H%d" % (k + 1)); a.coord = [x, y, z]; r1.atoms["H%d" % (k + 1)] = a
+hy.run = addh_three
+hy.fix_termini(session, m, [{"chain": "A", "kind": "N", "number": 1, "real": False}], rows, 7.4, logs_h.append)
+left = [a for a in r1.atoms["N"].neighbors if hy._is_h(a)]
+assert len(left) == 1 and left[0].name == "H" and _placed, [(a.name) for a in left]
+hv = np.array(left[0].coord); assert abs(np.degrees(np.arccos(hv[0] / np.linalg.norm(hv))) - 120.0) < 0.5 and abs(np.linalg.norm(hv) - 1.01) < 1e-6 and abs(hv[2]) < 1e-9
+assert "none was planar" in logs_h[-2], logs_h[-3:]
 # Tyr: PROPKA says deprotonated, AMBER keeps TYR; the table says so instead of showing a bare dash
 from chimerax.vinapilotx import pdb2pqr_tools as _pq
 t = _pq.build_table([{"group": "TYR", "number": 10, "chain": "A", "pka": 10.14, "model_pka": 10.0}], {("A", 10): "TYR"}, {("A", 10): "TYR"}, 10.5)

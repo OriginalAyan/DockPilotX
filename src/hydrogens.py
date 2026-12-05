@@ -187,30 +187,54 @@ def _coord(atom):
     return [float(x) for x in atom.coord]
 
 
+def planar_amide_h_position(n, ca, c, length=1.01, angle=120.0):
+    """A planar amide hydrogen for a cut N-terminal nitrogen: in the plane of N, CA and C, 120 degrees from CA, on the
+    side of the N-CA axis away from C. (The residue before is missing, so the plane is a free choice.)"""
+    import numpy as np
+    n, ca, c = (np.asarray(x, dtype=float) for x in (n, ca, c))
+    u = ca - n
+    u /= np.linalg.norm(u)
+    w = (c - n) - np.dot(c - n, u) * u
+    w /= np.linalg.norm(w)
+    th = np.radians(angle)
+    return n + length * (np.cos(th) * u - np.sin(th) * w)
+
+
 def _keep_one_amide_h(model, nat, res):
-    """Keep one hydrogen on a cut N-terminal nitrogen: the one whose H-N-CA angle is closest to 120 degrees (planar
-    amide), named H. The others are deleted."""
+    """Leave one hydrogen on a cut N-terminal nitrogen, named H, with a planar amide geometry (H-N-CA about 120
+    degrees). Among the hydrogens ChimeraX placed, the one nearest 120 is kept; if none is within 8 degrees (ChimeraX
+    may have treated the nitrogen as an NH3+ end), the hydrogens are removed and one is placed here."""
     import numpy as np
     hs = sorted([a for a in nat.neighbors if _is_h(a)], key=lambda a: a.name)
-    best = hs[0]
+    best, best_err = hs[0], 1e9
+    ca = res.find_atom("CA")
     try:
-        ca = res.find_atom("CA")
         n = np.array(_coord(nat))
         u = np.array(_coord(ca)) - n
-
-        def err(h):
+        for h in hs:
             v = np.array(_coord(h)) - n
             c = float(np.dot(u, v) / np.linalg.norm(u) / np.linalg.norm(v))
-            return abs(np.degrees(np.arccos(max(-1.0, min(1.0, c)))) - 120.0)
-        scored = [(err(h), h.name, h) for h in hs]
-        best = min(scored, key=lambda t: (t[0] if t[0] == t[0] else 1e9, t[1]))[2]
+            e = abs(np.degrees(np.arccos(max(-1.0, min(1.0, c)))) - 120.0)
+            if e == e and e < best_err:
+                best, best_err = h, e
     except Exception:
         pass
+    if best_err > 8.0:
+        try:
+            pos = planar_amide_h_position(_coord(nat), _coord(ca), _coord(res.find_atom("C")))
+            if np.all(np.isfinite(pos)):
+                _delete_atoms(model, hs)
+                from chimerax.atomic.struct_edit import add_atom
+                add_atom("H", "H", res, pos, bonded_to=nat)
+                return "placed"
+        except Exception:
+            pass
     _delete_atoms(model, [h for h in hs if h is not best])
     try:
         best.name = "H"
     except Exception:
         pass
+    return "kept"
 
 
 def fix_termini(session, model, ends, rows, ph, log=None):
@@ -247,9 +271,10 @@ def fix_termini(session, model, ends, rows, ph, log=None):
                     _delete_atoms(model, hs)
                     kept = add_hydrogens_to_atoms(session, model, [nat])
                     if kept > 1:
-                        _keep_one_amide_h(model, nat, res)
-                        say("%s: ChimeraX placed %d hydrogens on this cut end; kept the one closest to a planar "
-                            "amide position and named it H." % (label, kept))
+                        how = _keep_one_amide_h(model, nat, res)
+                        say("%s: ChimeraX placed %d hydrogens on this cut end (it treated it as a chain start); %s." % (
+                            label, kept, "none was planar, so one planar amide hydrogen was placed by the tool"
+                            if how == "placed" else "kept the one closest to a planar amide position, named H"))
                     notes[key] = "not a real end: neutral amide (ChimeraX)"
                 else:
                     row = by_key.get((e["chain"], e["number"], "N+"))

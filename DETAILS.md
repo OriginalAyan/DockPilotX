@@ -262,3 +262,10 @@ vinax pdbqt [native true|false]                 show/set the native .pdbqt openi
 ## Meeko environment: ProDy and `pkg_resources`
 
 ProDy 2.4.x imports `pkg_resources`, which setuptools 82 and newer no longer include. New environments pin `setuptools<81`. **Verify** and **Convert with Meeko** check that ProDy really imports and, if not, install `setuptools<81` into the private environment automatically. If ProDy is still unusable, Meeko's own PDB reader (`--read_pdb`) is used.
+
+## Cut N-terminus hydrogen (v0.9.4)
+A cut chain start keeps one planar amide hydrogen (H-N-CA about 120 deg), named `H`. If ChimeraX treated the nitrogen as a
+chain start and placed pyramidal NH3+-style hydrogens (seen at pH 10.5 on a chain with LYN/CYM, probably because ChimeraX
+then loses the SEQRES slots of that chain; cause not verified), the tool removes them and places one planar hydrogen itself.
+LYN and CYM are written as HETATM by ChimeraX's PDB writer (ASH/GLH/HID/HIE/HIP as ATOM); Meeko still reads them.
+A cut chain end has no OXT: the last carbon is a plain backbone C=O joined to nothing, neither COO- nor COOH.
