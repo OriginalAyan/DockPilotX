@@ -8,7 +8,7 @@ from Qt.QtGui import QBrush, QColor, QDesktopServices, QFont, QGuiApplication
 from Qt.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
     QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox, QPlainTextEdit,
-    QProgressBar, QPushButton, QScrollArea, QSpinBox, QTabWidget, QTableWidget, QTableWidgetItem,
+    QProgressBar, QPushButton, QScrollArea, QSpinBox, QTabWidget, QToolButton, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QWidget, QColorDialog,
 )
 from chimerax.core.tools import ToolInstance
@@ -128,6 +128,69 @@ class VinaPilotXTool(ToolInstance):
     def _build_settings_tab(self):
         w = QWidget()
         lay = QVBoxLayout(w)
+        sw = QWidget()
+        sl = QVBoxLayout(sw)
+        sl.setContentsMargins(0, 0, 0, 0)
+        g = QGroupBox("Working directory")
+        gl = QVBoxLayout(g)
+        self.workdir_edit = QLineEdit()
+        self.workdir_edit.setPlaceholderText("Choose or type a folder, e.g. C:/docking/project1")
+        self.workdir_edit.editingFinished.connect(self._workdir_changed)
+        row, _ = _row_with_browse(self.workdir_edit, "Browse…", self._browse_workdir)
+        gl.addLayout(row)
+        n = QLabel("Use a new folder for each docking project. The tool keeps a project file (project.vinapx) and "
+                   "folders starting with vinax_ here: do not rename or edit them.")
+        n.setWordWrap(True)
+        gl.addWidget(n)
+        prow = QHBoxLayout()
+        self.project_label = QLabel("")
+        self.project_label.setWordWrap(True)
+        prow.addWidget(self.project_label, 1)
+        self.project_open_btn = QPushButton("Open project…")
+        self.project_open_btn.setToolTip("Open a project.vinapx file: restores the working directory, receptor, ligands, "
+                                         "box and settings.")
+        self.project_open_btn.clicked.connect(self._open_project_dialog)
+        prow.addWidget(self.project_open_btn)
+        gl.addLayout(prow)
+        lay.addWidget(g)
+
+        from .pose_viewer import DEFAULT_COLORS
+        g = QGroupBox("Interaction colours")
+        gl = QVBoxLayout(g)
+        self._color_btns = {}
+        saved = self.controller.settings.get("colors") or {}
+        self._colors = {k: saved.get(k, v) for k, v in DEFAULT_COLORS.items()}
+        for key, label, tip in (
+                ("hbond", "H-bonds", "H-bonds that meet the standard criteria."),
+                ("hbond_relaxed", "H-bonds (relaxed criteria)", "H-bonds that only meet the relaxed distance/angle limits."),
+                ("clash", "Clashes", "Atom pairs closer than the clash cutoff.")):
+            row = QHBoxLayout()
+            row.addWidget(QLabel(label))
+            btn = QPushButton("")
+            btn.setFixedWidth(70)
+            btn.setToolTip(tip)
+            btn.clicked.connect(lambda _=False, k=key: self._pick_color(k))
+            self._color_btns[key] = btn
+            row.addWidget(btn)
+            row.addStretch(1)
+            gl.addLayout(row)
+        reset = QPushButton("Reset colours")
+        reset.clicked.connect(self._reset_colors)
+        gl.addWidget(reset)
+        self._paint_color_buttons()
+        lay.addWidget(g)
+        g = QGroupBox("Opening .pdbqt files")
+        gl = QVBoxLayout(g)
+        self.native_cb = QCheckBox("Open PDBQT files automatically")
+        self.native_cb.setToolTip("Forces ChimeraX's built-in reader for .pdbqt files and ViewDock multi-pose "
+                                  "rendering. Uncheck if file-opening conflicts occur with other extensions.")
+        self.native_cb.toggled.connect(self._native_toggled)
+        gl.addWidget(self.native_cb)
+        n = QLabel("Applies to file opening and drag-and-drop. Uncheck to restore default behavior.")
+        n.setWordWrap(True)
+        gl.addWidget(n)
+        lay.addWidget(g)
+
         g = QGroupBox("Setup folder")
         gl = QVBoxLayout(g)
         self.setup_edit = QLineEdit()
@@ -145,7 +208,7 @@ class VinaPilotXTool(ToolInstance):
         self.setup_warn.setWordWrap(True)
         self.setup_warn.setStyleSheet(WARN_STYLE)
         gl.addWidget(self.setup_warn)
-        lay.addWidget(g)
+        sl.addWidget(g)
         self._check_setup_len()
 
         g = QGroupBox("AutoDock Vina program")
@@ -177,42 +240,7 @@ class VinaPilotXTool(ToolInstance):
         note = QLabel("Vina runs as a separate program. Nothing is installed into ChimeraX.")
         note.setWordWrap(True)
         gl.addWidget(note)
-        lay.addWidget(g)
-
-        g = QGroupBox("Working directory")
-        gl = QVBoxLayout(g)
-        self.workdir_edit = QLineEdit()
-        self.workdir_edit.setPlaceholderText("Choose or type a folder, e.g. C:/docking/project1")
-        self.workdir_edit.editingFinished.connect(self._workdir_changed)
-        row, _ = _row_with_browse(self.workdir_edit, "Browse…", self._browse_workdir)
-        gl.addLayout(row)
-        n = QLabel("Use a new folder for each docking project. The tool keeps a project file (project.vinapx) and "
-                   "folders starting with vinax_ here: do not rename or edit them.")
-        n.setWordWrap(True)
-        gl.addWidget(n)
-        prow = QHBoxLayout()
-        self.project_label = QLabel("")
-        self.project_label.setWordWrap(True)
-        prow.addWidget(self.project_label, 1)
-        self.project_open_btn = QPushButton("Open project…")
-        self.project_open_btn.setToolTip("Open a project.vinapx file: restores the working directory, receptor, ligands, "
-                                         "box and settings.")
-        self.project_open_btn.clicked.connect(self._open_project_dialog)
-        prow.addWidget(self.project_open_btn)
-        gl.addLayout(prow)
-        lay.addWidget(g)
-
-        g = QGroupBox("Opening .pdbqt files")
-        gl = QVBoxLayout(g)
-        self.native_cb = QCheckBox("Open PDBQT files automatically")
-        self.native_cb.setToolTip("Forces ChimeraX's built-in reader for .pdbqt files and ViewDock multi-pose "
-                                  "rendering. Uncheck if file-opening conflicts occur with other extensions.")
-        self.native_cb.toggled.connect(self._native_toggled)
-        gl.addWidget(self.native_cb)
-        n = QLabel("Applies to file opening and drag-and-drop. Uncheck to restore default behavior.")
-        n.setWordWrap(True)
-        gl.addWidget(n)
-        lay.addWidget(g)
+        sl.addWidget(g)
 
         g = QGroupBox("Preparation environment (Meeko)")
         gl = QVBoxLayout(g)
@@ -252,7 +280,7 @@ class VinaPilotXTool(ToolInstance):
         self.env_log.setMaximumBlockCount(1000)
         self.env_log.setMinimumHeight(90)
         gl.addWidget(self.env_log)
-        lay.addWidget(g)
+        sl.addWidget(g)
 
         g = QGroupBox("Protonation states (PDB2PQR + PROPKA)")
         gl = QVBoxLayout(g)
@@ -266,34 +294,23 @@ class VinaPilotXTool(ToolInstance):
         row.addWidget(self.pq_install_btn)
         row.addStretch(1)
         gl.addLayout(row)
-        lay.addWidget(g)
+        sl.addWidget(g)
         self._refresh_env_status()
 
-        from .pose_viewer import DEFAULT_COLORS
-        g = QGroupBox("Interaction colours")
-        gl = QVBoxLayout(g)
-        self._color_btns = {}
-        saved = self.controller.settings.get("colors") or {}
-        self._colors = {k: saved.get(k, v) for k, v in DEFAULT_COLORS.items()}
-        for key, label, tip in (
-                ("hbond", "H-bonds", "H-bonds that meet the standard criteria."),
-                ("hbond_relaxed", "H-bonds (relaxed criteria)", "H-bonds that only meet the relaxed distance/angle limits."),
-                ("clash", "Clashes", "Atom pairs closer than the clash cutoff.")):
-            row = QHBoxLayout()
-            row.addWidget(QLabel(label))
-            btn = QPushButton("")
-            btn.setFixedWidth(70)
-            btn.setToolTip(tip)
-            btn.clicked.connect(lambda _=False, k=key: self._pick_color(k))
-            self._color_btns[key] = btn
-            row.addWidget(btn)
-            row.addStretch(1)
-            gl.addLayout(row)
-        reset = QPushButton("Reset colours")
-        reset.clicked.connect(self._reset_colors)
-        gl.addWidget(reset)
-        self._paint_color_buttons()
-        lay.addWidget(g)
+        sw.setVisible(False)
+        self.setup_toggle = QToolButton()
+        self.setup_toggle.setText("Setup (Vina, Meeko, PDB2PQR)")
+        self.setup_toggle.setCheckable(True)
+        self.setup_toggle.setArrowType(Qt.ArrowType.RightArrow)
+        self.setup_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.setup_toggle.setToolTip("Install and check Vina, Meeko and PDB2PQR. Usually needed once.")
+
+        def _toggle_setup(on):
+            sw.setVisible(on)
+            self.setup_toggle.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)
+        self.setup_toggle.toggled.connect(_toggle_setup)
+        lay.addWidget(self.setup_toggle)
+        lay.addWidget(sw)
         lay.addStretch(1)
         return w
 
