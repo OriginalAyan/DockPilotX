@@ -588,6 +588,16 @@ tool.controller.prep_info = {"meeko": "0.8.0"}; P._apply_hydrogens(); assert "no
 P.polar_combo.setCurrentIndex(0); assert not P.ph_spin.isEnabled()
 session.models.close = sess_models_close
 # a new clean must not leave the old receptor on the Inputs tab
+# opening a saved revision shows what each block did and loads the pKa table again
+import shutil as _sh
+_rv = P._rev; _rd = proj.rev_dir(_rv); os.makedirs(os.path.join(_rd, "pdb2pqr"), exist_ok=True)
+_sh.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "vpx_pka_10.5.csv"), os.path.join(_rd, "pdb2pqr", "x_pka.csv"))
+_rv["stages"].setdefault("clean", {"file": "x"}); _rv["stages"]["hydrogens"] = {"file": "x", "polar_mode": "pdb2pqr", "ph": 10.5, "nonpolar": True}
+_rv["stages"]["minimized"] = {"file": "x", "energy": -1631.4}
+P._show_revision_state(proj, _rv, "minimized")
+assert "Cleaned" in P.clean_result.text() and "PDB2PQR/PROPKA at pH 10.5" in P.h_result.text() and "non-polar" in P.h_result.text()
+assert P.pka_table.table.rowCount() == 17 and "-1631.40" in P.min_result.text(), (P.pka_table.table.rowCount(), P.min_result.text())
+_rv["stages"].pop("minimized"); _rv["stages"].pop("hydrogens")
 oldq = proj.stage_file(P._rev, "clean").replace("01_clean.pdb", "p.pdbqt"); open(oldq, "w").write("x")
 tool.receptor_edit.setText(oldq); assert tool.drop_prepared_receptor("test") and tool.receptor_edit.text() == ""
 tool.receptor_edit.setText("/somewhere/else/my.pdbqt"); assert not tool.drop_prepared_receptor("test") and tool.receptor_edit.text() == "/somewhere/else/my.pdbqt"; tool.receptor_edit.setText("")

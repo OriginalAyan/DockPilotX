@@ -4,6 +4,7 @@ Every step writes a checkpoint file into the receptor's *revision* folder and is
 so a project can be closed and continued later, and a new start never mixes with an older protein.
 """
 
+import glob
 import os
 import shutil
 
@@ -186,6 +187,9 @@ class ProteinTab(QWidget):
                                 "Starts a new saved revision.")
         self.rec_btn.clicked.connect(self._clean_receptor)
         gl.addWidget(self.rec_btn)
+        self.clean_result = QLabel("")
+        self.clean_result.setWordWrap(True)
+        gl.addWidget(self.clean_result)
         lay.addWidget(g)
 
         # ---- 2 Hydrogens
@@ -258,6 +262,9 @@ class ProteinTab(QWidget):
         self.min_conv.setToolTip("Not recommended: can take very long for a whole protein.")
         row.addWidget(self.min_conv)
         gl.addLayout(row)
+        self.min_result = QLabel("")
+        self.min_result.setWordWrap(True)
+        gl.addWidget(self.min_result)
         gl.addWidget(_small_note("Minimization needs the non-polar hydrogens too (step 2). They are not added automatically."))
         self.bad_cb = QCheckBox("Skip residues Meeko cannot handle")
         self.bad_cb.setToolTip("Residues without a matching template are dropped, with a warning, instead of stopping.")
@@ -382,10 +389,45 @@ class ProteinTab(QWidget):
         self._update_approve()
         proj.data["receptor"]["active"] = rev["id"]
         proj.save()
-        self.pka_table.setVisible(False)
-        self.rec_result.setText("✔ Continuing %s from its last saved step (%s). Run the next step." % (rev["id"], stage))
-        self.rec_result.setStyleSheet(OK_STYLE)
         self.log_line("Opened %s (%s step) as %s_prep." % (os.path.basename(path), stage, rev["name"]))
+        self._show_revision_state(proj, rev, stage)
+
+    def _show_revision_state(self, proj, rev, stage):
+        """After opening a saved revision: each block says what was done, and the pKa table is loaded again."""
+        from . import pdb2pqr_tools as pq
+        from .hydrogens import count_hydrogens
+        st = rev["stages"]
+        self.clean_result.setText("✔ Cleaned (revision %s)." % rev["id"] if "clean" in st else "")
+        self.clean_result.setStyleSheet(OK_STYLE)
+        self.h_result.setText("")
+        self.pka_table.setVisible(False)
+        if "hydrogens" in st:
+            info = st["hydrogens"]
+            mode = info.get("polar_mode")
+            polar = {"pdb2pqr": "PDB2PQR/PROPKA at pH %g" % (info.get("ph") or 0), "chimerax": "ChimeraX",
+                     "keep": "kept as in the file"}.get(mode, "set")
+            pol, nonpol = count_hydrogens(self._prep_model) if self._prep_alive() else (0, 0)
+            kinds = "polar (%s)" % polar + (" and non-polar" if info.get("nonpolar") else "")
+            self.h_result.setText("✔ Hydrogens added: %s. Now %d polar and %d non-polar hydrogens." % (kinds, pol, nonpol))
+            self.h_result.setStyleSheet(OK_STYLE)
+            if mode == "pdb2pqr":
+                csvs = sorted(glob.glob(os.path.join(proj.rev_dir(rev), "pdb2pqr", "*_pka.csv")))
+                rows = pq.load_pka_csv(csvs[0]) if csvs else []
+                if rows:
+                    self.pka_table.set_rows(rows, rows[0]["ph"], "pKa values (loaded from %s)" % os.path.basename(csvs[0]))
+        self.min_result.setText("")
+        if "minimized" in st:
+            e = st["minimized"].get("energy")
+            self.min_result.setText("✔ Minimized" + (" (last reported energy %.2f)." % e if e is not None else "."))
+            self.min_result.setStyleSheet(OK_STYLE)
+        self.rec_result.setText("")
+        if "pdbqt" in st and proj.pdbqt(rev):
+            self.rec_result.setText("✔ Converted: %s%s." % (os.path.basename(proj.pdbqt(rev)),
+                                                          ", approved for docking" if rev.get("approved") else ""))
+            self.rec_result.setStyleSheet(OK_STYLE)
+        elif not st.get("pdbqt"):
+            self.rec_result.setText("Continuing %s from its last saved step (%s). Run the next step." % (rev["id"], stage))
+            self.rec_result.setStyleSheet("")
 
     def _update_approve(self):
         """Approve button: enabled when the active revision has a converted PDBQT."""
@@ -513,8 +555,11 @@ class ProteinTab(QWidget):
         self.pka_table.setVisible(False)
         self._set_undo_state(None)
         self.log_line(summary)
-        self.rec_result.setText("✔ %s Saved as revision %s. Step 2 sets hydrogens (optional)." % (summary, self._rev["id"]))
-        self.rec_result.setStyleSheet(OK_STYLE)
+        for lbl in (self.h_result, self.min_result, self.rec_result):
+            lbl.setText("")
+        self.clean_result.setText("✔ Cleaned. %s Saved as revision %s. Step 2 sets hydrogens (optional)."
+                                  % (summary, self._rev["id"]))
+        self.clean_result.setStyleSheet(OK_STYLE)
         return True
 
     # ------------------------------------------------------- 2 hydrogens
@@ -695,6 +740,13 @@ class ProteinTab(QWidget):
             return
         if not self._prep_alive() and not self._clean_receptor():
             return
+        from .hydrogens import lacks_nonpolar
+        if lacks_nonpolar(self._prep_model):
+            self.min_result.setText("✘ This structure has no non-polar hydrogens, and minimization needs them. Run step 2 "
+                                    "with “Add non-polar hydrogens” checked, then minimize.")
+            self.min_result.setStyleSheet(BAD_STYLE)
+            return
+        self.min_result.setText("")
         if not (self.ions_cb.isChecked() and self.lig_cb.isChecked()):
             self.log_line("Note: ligands/ions are kept, so minimization may fail for lack of parameters.")
         try:
@@ -702,11 +754,13 @@ class ProteinTab(QWidget):
                                              self.min_conv.isChecked(), on_done=self._minimize_done,
                                              on_energy=self._minimize_energy, log=self.log_line)
         except Exception as err:
-            self._fail("Minimization failed: %s" % err)
+            self._fail("Minimization failed: %s. ChimeraX's minimizer could not set up this structure (seen with LYN/CYM "
+                       "residues and neutral N-termini from a high-pH PDB2PQR run). Minimization is optional: step 4 "
+                       "can convert the structure without it." % err, self.min_result)
             return
         self.min_btn.setText("3. Stop minimization")
-        self.rec_result.setText("Minimizing ... press Stop to end it early.")
-        self.rec_result.setStyleSheet(WARN_STYLE)
+        self.min_result.setText("Minimizing ... press Stop to end it early.")
+        self.min_result.setStyleSheet(WARN_STYLE)
         w = self._min_watch
         QTimer.singleShot(8000, lambda: self._check_following(w))
 
@@ -728,8 +782,8 @@ class ProteinTab(QWidget):
         except Exception:
             pass
         self.min_btn.setText(MIN_TEXT)
-        self.rec_result.setText("Minimization stopped. You can run step 4 now.")
-        self.rec_result.setStyleSheet(WARN_STYLE)
+        self.min_result.setText("Minimization stopped. You can run step 4 now.")
+        self.min_result.setStyleSheet(WARN_STYLE)
 
     def _minimize_done(self, message, energy):
         w, self._min_watch = self._min_watch, None
@@ -741,8 +795,8 @@ class ProteinTab(QWidget):
             self._checkpoint("minimized", energy=energy)
         except Exception as err:
             self.log_line("Could not save the minimized structure: %s" % err)
-        self.rec_result.setText("✔ %s. Step 4 converts the minimized model." % message)
-        self.rec_result.setStyleSheet(OK_STYLE)
+        self.min_result.setText("✔ %s. Step 4 converts the minimized model." % message)
+        self.min_result.setStyleSheet(OK_STYLE)
         self.conv_btn.setEnabled(self.controller.prep_ok and not self.controller.prep_busy)
 
     # ------------------------------------------------------- 4 convert

@@ -228,3 +228,14 @@ def test_renames_include_residues_without_pka(tmp_path):
     assert "HIS B3: HIS → HIP" in r["renamed"] and r["no_pka"] == ["HIS B3: HIS → HIP"], (r["renamed"], r["no_pka"])
     assert "HIS A3: HIS → HIP" in r["renamed"] and "ASP A2: ASP → ASH" in r["renamed"]
     assert r["flips"] == [] or all(f[0].startswith("ASN") for f in r["flips"])
+
+
+def test_load_pka_csv_from_a_real_table():
+    from ldsrc import pdb2pqr_tools as pq
+    rows = pq.load_pka_csv(os.path.join(os.path.dirname(__file__), "data", "vpx_pka_10.5.csv"))
+    assert len(rows) == 17 and rows[0]["residue"] == "ASP A2" and abs(rows[0]["pka"] - 4.01) < 1e-9
+    his = [r for r in rows if r["residue"] == "HIS A3"][0]
+    assert his["renamed"] == "HIS → HID" and his["flag"] == "" and his["ph"] == 10.5
+    tyr = [r for r in rows if r["residue"] == "TYR A10"][0]
+    assert tyr["renamed"] == "" and "kept TYR" in tyr["note"] and tyr["flag"] == "close"
+    assert pq.load_pka_csv("does-not-exist.csv") == []

@@ -170,6 +170,23 @@ def write_pka_csv(path, table, ph):
                         {"close": "within 1 pH unit", "near": "within 2 pH units"}.get(r["flag"], "")])
 
 
+def load_pka_csv(path):
+    """Rows of a saved pKa table (see write_pka_csv), in the form the pKa table widget shows. [] if unreadable."""
+    rows = []
+    try:
+        with open(path, newline="", encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                applied = r.get("applied_name_change") or ""
+                flag = {"within 1 pH unit": "close", "within 2 pH units": "near"}.get(r.get("check") or "", "")
+                rows.append({"residue": r["residue"], "pka": float(r["pKa"]), "model_pka": float(r["model_pKa"]),
+                             "delta": float(r["pKa_minus_pH"]), "predicted": r["predicted"], "flag": flag,
+                             "renamed": applied if "→" in applied else "",
+                             "note": "" if "→" in applied else applied, "ph": float(r["pH"])})
+    except Exception:
+        return []
+    return rows
+
+
 def run_pdb2pqr(env, in_pdb, out_dir, base, ph, log=None, cancelled=None, timeout=1800):
     """Run PDB2PQR/PROPKA on *in_pdb* (hydrogens are removed first). Returns a dict:
     pdb (protonated PDB), table (see build_table), renamed (list), log_path, csv_path, log_text.
