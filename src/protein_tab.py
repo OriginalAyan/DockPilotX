@@ -275,8 +275,8 @@ class ProteinTab(QWidget):
                                  "If step 1 was not run, it is run first.")
         self.conv_btn.clicked.connect(self._convert_receptor)
         gl.addWidget(self.conv_btn)
-        self.approve_btn = QPushButton("Approve for docking")
-        self.approve_btn.setToolTip("Only approved receptors are listed on the Inputs tab. Inspect the Meeko result first.")
+        self.approve_btn = QPushButton("Export to Inputs")
+        self.approve_btn.setToolTip("Only exported receptors are listed on the Inputs tab. Inspect the Meeko result first.")
         self.approve_btn.setEnabled(False)
         self.approve_btn.clicked.connect(self._toggle_approve)
         gl.addWidget(self.approve_btn)
@@ -423,7 +423,7 @@ class ProteinTab(QWidget):
         self.rec_result.setText("")
         if "pdbqt" in st and proj.pdbqt(rev):
             self.rec_result.setText("✔ Converted: %s%s." % (os.path.basename(proj.pdbqt(rev)),
-                                                          ", approved for docking" if rev.get("approved") else ""))
+                                                          ", exported to the Inputs tab" if rev.get("approved") else ""))
             self.rec_result.setStyleSheet(OK_STYLE)
         elif not st.get("pdbqt"):
             self.rec_result.setText("Continuing %s from its last saved step (%s). Run the next step." % (rev["id"], stage))
@@ -434,7 +434,7 @@ class ProteinTab(QWidget):
         proj, rev = self._project(), self._rev
         ok = bool(proj and rev and proj.pdbqt(rev))
         self.approve_btn.setEnabled(ok)
-        self.approve_btn.setText("Remove approval" if ok and rev.get("approved") else "Approve for docking")
+        self.approve_btn.setText("Remove from Inputs" if ok and rev.get("approved") else "Export to Inputs")
 
     def _toggle_approve(self):
         proj, rev = self._project(), self._rev
@@ -445,10 +445,10 @@ class ProteinTab(QWidget):
         self._update_approve()
         self.host.refresh_prepared_list()
         if now:
-            self.rec_result.setText("✔ %s approved: it is now in the receptor list on the Inputs tab." % os.path.basename(proj.pdbqt(rev)))
+            self.rec_result.setText("✔ %s exported: it is now in the receptor list on the Inputs tab." % os.path.basename(proj.pdbqt(rev)))
             self.rec_result.setStyleSheet(OK_STYLE)
         else:
-            self.rec_result.setText("Approval removed. It is no longer in the receptor list on the Inputs tab.")
+            self.rec_result.setText("Removed from the Inputs tab receptor list.")
             self.rec_result.setStyleSheet("")
 
     def _checkpoint(self, stage, **info):
@@ -850,6 +850,6 @@ class ProteinTab(QWidget):
                 self._prep_model.display = False
             except Exception:
                 pass
-        text_extra = "\nCheck the result, then press \"Approve for docking\" to offer it on the Inputs tab."
+        text_extra = "\nCheck the result, then press \"Export to Inputs\" to offer it on the Inputs tab."
         self.rec_result.setText(self.rec_result.text() + text_extra)
         self._update_approve()

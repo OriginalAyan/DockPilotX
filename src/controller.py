@@ -329,7 +329,7 @@ class DockingController:
             self._emit("prep_receptor_done", (res, err))
         return self._prep_thread(work, done)
 
-    def prepare_ligands_async(self, inputs, out_dir, stage_dir, add_h=True):
+    def prepare_ligands_async(self, inputs, out_dir, stage_dir, add_h=True, gen3d=True):
         env, info = self.prep_env, self.prep_info
 
         def progress(d, t):
@@ -337,7 +337,7 @@ class DockingController:
 
         def work():
             return prep.prepare_ligands(env, info, inputs, out_dir, stage_dir, add_h, log=self._channel_log("ligand"),
-                                        progress=progress, cancelled=self._prep_cancel.is_set)
+                                        progress=progress, cancelled=self._prep_cancel.is_set, gen3d=gen3d)
 
         def done(res, err):
             self._emit("prep_ligands_done", (res, err))

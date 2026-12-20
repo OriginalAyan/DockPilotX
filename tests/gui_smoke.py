@@ -612,9 +612,9 @@ tool.receptor_edit.setText(""); proj = tool.get_project()
 rev = proj.new_revision("appr", "x.pdb"); q = proj.stage_file(rev, "clean").replace("01_clean.pdb", "appr.pdbqt"); open(q, "w").write("x")
 proj.set_stage(rev, "pdbqt", q); proj.save(); P._rev = rev; P._convert_rev = rev; P.load_project(); tool.refresh_prepared_list()
 assert tool.receptor_edit.text() == "" and not proj.approved() and tool.prepared_combo.count() == 1 and not tool._approved
-assert P.approve_btn.isEnabled() and P.approve_btn.text() == "Approve for docking"
+assert P.approve_btn.isEnabled() and P.approve_btn.text() == "Export to Inputs"
 P._toggle_approve()
-assert proj.approved()[0][1] == q and tool.prepared_combo.count() == 2 and P.approve_btn.text() == "Remove approval"
+assert proj.approved()[0][1] == q and tool.prepared_combo.count() == 2 and P.approve_btn.text() == "Remove from Inputs"
 assert not hasattr(P, "rev_use_btn")
 tool._receptor_chosen = lambda open_model=False: None
 tool._prepared_picked(1); assert tool.receptor_edit.text() == q

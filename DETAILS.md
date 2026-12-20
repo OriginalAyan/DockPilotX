@@ -232,7 +232,7 @@ Cite AutoDock Vina when you publish results: Trott & Olson, *J. Comput. Chem.* 2
 
 ## Approving a receptor (Protein tab → Inputs tab)
 
-Meeko's result is **not** put on the Inputs tab by itself. After step 4, inspect the result (log, skipped residues), then press **Approve for docking** (the button reads *Remove approval* once approved). Only approved receptors are listed in the drop-down at the top of the Inputs tab; any other PDBQT can still be loaded with *Browse…*. Converting again resets the approval. The chosen receptor is saved in `project.vinapx` and restored when the project is reopened. *Saved receptor preparations* on the Protein tab only has **Continue from latest step** (it reopens the last saved structure of a revision).
+Meeko's result is **not** put on the Inputs tab by itself. After step 4, inspect the result (log, skipped residues), then press **Export to Inputs** (the button reads *Remove from Inputs* once exported). Only exported receptors are listed in the drop-down at the top of the Inputs tab; any other PDBQT can still be loaded with *Browse…*. Converting again resets the approval. The chosen receptor is saved in `project.vinapx` and restored when the project is reopened. *Saved receptor preparations* on the Protein tab only has **Continue from latest step** (it reopens the last saved structure of a revision).
 
 **Use open model** lists the open models and follows ChimeraX as models are opened and closed; ⟳ refreshes it by hand.
 
@@ -269,3 +269,13 @@ chain start and placed pyramidal NH3+-style hydrogens (seen at pH 10.5 on a chai
 then loses the SEQRES slots of that chain; cause not verified), the tool removes them and places one planar hydrogen itself.
 LYN and CYM are written as HETATM by ChimeraX's PDB writer (ASH/GLH/HID/HIE/HIP as ATOM); Meeko still reads them.
 A cut chain end has no OXT: the last carbon is a plain backbone C=O joined to nothing, neither COO- nor COOH.
+
+## Ligand preparation (Ligands tab)
+Three separate steps: RDKit staging (hydrogens, 3D), Meeko (PDBQT), and the **Export to Inputs tab** button, which lists
+the prepared files on the Inputs tab (they are always saved in `prepared/ligands`).
+* *Add hydrogens if missing*: RDKit `AddHs`; with 3D coordinates present, the hydrogens are placed from the geometry.
+  It is always done while 3D coordinates are generated, so the box is then locked on.
+* *Generate 3D coordinates if missing*: RDKit ETKDGv3 (seed 42; random starting coordinates as a retry), one conformer, then a
+  short MMFF clean-up (up to 500 steps; skipped silently if MMFF has no parameters). Ligands that already have 3D
+  coordinates are used as they are. If off, ligands without 3D coordinates fail with a message.
+* Protonation states and charges are never changed (no pH step for ligands).

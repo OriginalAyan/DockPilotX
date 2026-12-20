@@ -48,7 +48,7 @@ def test_env_commands_and_roundtrip(tmp_path):
     assert mm.command(["python", "-m", "x"])[1:] == ["-m", "x"] and "python" in mm.command(["python"])[0]
     assert mm.command(["tool.py"]) == ["/mm", "run", "-r", "/r", "-p", "/e", "tool.py"]
     assert mm.environ()["CONDA_PREFIX"] == "/e" and mm.environ()["PATH"].split(os.pathsep)[0] in ("/e", "/e/bin")
-    assert pe.PrepEnv("external", python="/p").environ() is None
+    assert "pkg_resources" in pe.PrepEnv("external", python="/p").environ()["PYTHONWARNINGS"]
     v = pe.PrepEnv("venv", prefix="/v", python="/v/bin/python")
     assert v.python_command(["-c", "1"]) == ["/v/bin/python", "-c", "1"] and v.command(["tool.py"]) == ["tool.py"]
     assert pe.PrepEnv.from_dict(mm.to_dict()).to_dict() == mm.to_dict() and pe.PrepEnv.from_dict(None) is None
@@ -239,3 +239,30 @@ def test_load_pka_csv_from_a_real_table():
     tyr = [r for r in rows if r["residue"] == "TYR A10"][0]
     assert tyr["renamed"] == "" and "kept TYR" in tyr["note"] and tyr["flag"] == "close"
     assert pq.load_pka_csv("does-not-exist.csv") == []
+
+
+def test_stage_prepare_flags():
+    import importlib.util, pytest
+    rdkit = pytest.importorskip("rdkit")
+    from rdkit import Chem
+    spec = importlib.util.spec_from_file_location("stage_ligands_t", os.path.join(os.path.dirname(__file__), "..", "src", "stage_ligands.py"))
+    st = importlib.util.module_from_spec(spec); spec.loader.exec_module(st)
+    mol = Chem.MolFromSmiles("CCO")
+    m, note = st.prepare(mol, True, 42, True)
+    assert m.GetNumConformers() == 1 and m.GetConformer().Is3D() and "3D embedded" in note and "added H" in note
+    with pytest.raises(RuntimeError):
+        st.prepare(Chem.MolFromSmiles("CCO"), True, 42, False)
+    m2, note2 = st.prepare(m, False, 42, False)       # already 3D with hydrogens: untouched
+    assert note2 == "" and m2.GetNumAtoms() == m.GetNumAtoms()
+
+
+def test_stage_ligand_hydrogens_are_forced_while_building_3d():
+    pytest.importorskip("rdkit")
+    import importlib.util
+    from rdkit import Chem
+    spec = importlib.util.spec_from_file_location("stage_ligands_t", os.path.join(os.path.dirname(__file__), "..", "src", "stage_ligands.py"))
+    sl = importlib.util.module_from_spec(spec); spec.loader.exec_module(sl)
+    mol, note = sl.prepare(Chem.MolFromSmiles("CC(=O)O"), False, 42, True)       # hydrogens switched off, 3D on
+    assert any(a.GetAtomicNum() == 1 for a in mol.GetAtoms()) and "3D embedded" in note
+    with pytest.raises(RuntimeError):
+        sl.prepare(Chem.MolFromSmiles("CC(=O)O"), True, 42, False)               # 3D off and no coordinates: fails

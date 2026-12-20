@@ -163,7 +163,8 @@ def _quote(s):
 
 
 # ---------------------------------------------------------------------------------------------
-def prepare_ligands(env, info, inputs, out_dir, stage_dir, add_h=True, log=None, progress=None, cancelled=None):
+def prepare_ligands(env, info, inputs, out_dir, stage_dir, add_h=True, log=None, progress=None, cancelled=None,
+                    gen3d=True):
     """Prepare ligands: RDKit staging (H / 3D), then mk_prepare_ligand.
 
     Returns {'files': [pdbqt paths], 'failed': [(name, message)], 'n_inputs': int}.
@@ -185,7 +186,7 @@ def prepare_ligands(env, info, inputs, out_dir, stage_dir, add_h=True, log=None,
         elif log and not line.startswith("VPXDONE"):
             log(line)
 
-    cmd = env.python_command([_STAGE_SCRIPT, "--out", stage_dir] + (["--no-addh"] if not add_h else []) + files)
+    cmd = env.python_command([_STAGE_SCRIPT, "--out", stage_dir] + (["--no-addh"] if not add_h else []) + (["--no-3d"] if not gen3d else []) + files)
     if log:
         log("Reading %d ligand file(s) with RDKit ..." % len(files))
     code = run_stream(cmd, on_line, cancelled, env=env.environ())

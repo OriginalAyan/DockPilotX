@@ -45,17 +45,21 @@ def read_mols(path):
         yield None, None, "unsupported file type %s (use .sdf, .mol, .mol2 or .smi)" % ext
 
 
-def prepare(mol, add_h, seed):
-    """Return (mol, note). Adds hydrogens when missing and 3D coordinates when absent or flat."""
+def prepare(mol, add_h, seed, gen3d=True):
+    """Return (mol, note). Adds hydrogens when missing (add_h) and 3D coordinates when absent or flat (gen3d)."""
     from rdkit import Chem
     from rdkit.Chem import AllChem
     note = []
     has_h = any(a.GetAtomicNum() == 1 for a in mol.GetAtoms())
     conf = mol.GetConformer() if mol.GetNumConformers() else None
     need3d = conf is None or not conf.Is3D()
+    if need3d and gen3d:
+        add_h = True            # a 3D structure is built with its hydrogens, so they are needed here
     if add_h and (not has_h or need3d):
         mol = Chem.AddHs(mol, addCoords=not need3d)
         note.append("added H")
+    if need3d and not gen3d:
+        raise RuntimeError("no 3D coordinates, and generating them is switched off")
     if need3d:
         mol.RemoveAllConformers()
         params = AllChem.ETKDGv3()
@@ -76,6 +80,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--no-addh", action="store_true")
+    ap.add_argument("--no-3d", action="store_true")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("files", nargs="+")
     a = ap.parse_args()
@@ -99,7 +104,7 @@ def main():
                     emit(file=path, name=name, ok=False, msg=msg)
                     continue
                 try:
-                    mol, note = prepare(mol, not a.no_addh, a.seed)
+                    mol, note = prepare(mol, not a.no_addh, a.seed, not a.no_3d)
                 except Exception as err:
                     emit(file=path, name=name, ok=False, msg=str(err))
                     continue

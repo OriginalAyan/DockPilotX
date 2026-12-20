@@ -93,10 +93,13 @@ class PrepEnv:
         return list(argv)
 
     def environ(self):
-        """Environment variables for running programs of this environment (None = inherit)."""
-        if self.kind == "external" or not self.prefix:
-            return None
+        """Environment variables for running programs of this environment."""
         env = dict(os.environ)
+        # ProDy (used by Meeko) imports pkg_resources, which prints a harmless deprecation warning on every run
+        env["PYTHONWARNINGS"] = ",".join(filter(None, [env.get("PYTHONWARNINGS"),
+                                                       "ignore:pkg_resources is deprecated:UserWarning"]))
+        if self.kind == "external" or not self.prefix:
+            return env
         p = self.prefix
         if sys.platform.startswith("win"):
             extra = [p, os.path.join(p, "Library", "mingw-w64", "bin"), os.path.join(p, "Library", "usr", "bin"),

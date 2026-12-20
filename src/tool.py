@@ -521,14 +521,14 @@ class VinaPilotXTool(ToolInstance):
                 self.project_label.setStyleSheet(BAD_STYLE)
 
     def refresh_prepared_list(self):
-        """List the receptors approved on the Protein tab (and nothing else)."""
+        """List the receptors exported from the Protein tab (and nothing else)."""
         proj = self.get_project()
         self._approved = proj.approved() if proj else []
         self.prepared_combo.clear()
         if not self._approved:
-            self.prepared_combo.addItem("(no approved receptor yet: approve one on the Protein tab, or load a file)")
+            self.prepared_combo.addItem("(no exported receptor yet: use “Export to Inputs” on the Protein tab, or load a file)")
             return
-        self.prepared_combo.addItem("(choose an approved receptor)")
+        self.prepared_combo.addItem("(choose an exported receptor)")
         for rev, path in self._approved:
             self.prepared_combo.addItem("%s  %s  (%s)" % (rev["id"], rev["name"], os.path.basename(path)))
         cur = os.path.normcase(os.path.abspath(self.receptor_edit.text().strip().strip('"') or "."))
@@ -569,7 +569,7 @@ class VinaPilotXTool(ToolInstance):
         g = QGroupBox("Receptor (prepared .pdbqt)")
         gl = QVBoxLayout(g)
         self.prepared_combo = QComboBox()
-        self.prepared_combo.setToolTip("Receptors approved on the Protein tab. Or load any PDBQT file below.")
+        self.prepared_combo.setToolTip("Receptors exported from the Protein tab. Or load any PDBQT file below.")
         self.prepared_combo.activated.connect(self._prepared_picked)
         gl.addWidget(self.prepared_combo)
         self.receptor_edit = QLineEdit()

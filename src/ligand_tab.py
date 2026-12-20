@@ -38,17 +38,37 @@ class LigandTab(QWidget):
         self.lig_list.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
         self.lig_list.setMinimumHeight(90)
         gl.addWidget(self.lig_list)
-        self.lig_h_cb = QCheckBox("Add hydrogens and 3D coordinates if missing")
-        self.lig_h_cb.setToolTip("Done with RDKit. Existing 3D structures with hydrogens are used as they are.\n"
-                                 "Protonation states are not changed.")
+        self.lig_h_cb = QCheckBox("Add hydrogens if missing")
+        self.lig_h_cb.setToolTip("Done with RDKit. Protonation states are not changed.")
         self.lig_h_cb.setChecked(True)
         gl.addWidget(self.lig_h_cb)
-        self.lig_add_cb = QCheckBox("Add the results to the Inputs tab")
-        self.lig_add_cb.setChecked(True)
-        gl.addWidget(self.lig_add_cb)
+        self.lig_3d_cb = QCheckBox("Generate 3D coordinates if missing")
+        self.lig_3d_cb.setToolTip("RDKit ETKDGv3 embedding, then a short MMFF clean-up. One conformer. Ligands that "
+                                  "already have 3D coordinates are used as they are.\nIf off, ligands without 3D "
+                                  "coordinates fail.")
+        self.lig_3d_cb.setChecked(True)
+        gl.addWidget(self.lig_3d_cb)
+
+        def _h_follows_3d(on):
+            if on:
+                self.lig_h_cb.setChecked(True)
+            self.lig_h_cb.setEnabled(not on)
+            self.lig_h_cb.setToolTip("Done with RDKit. Protonation states are not changed." + (
+                "\nAlways done while 3D coordinates are generated: a 3D structure is built with its hydrogens." if on else ""))
+        self.lig_3d_cb.toggled.connect(_h_follows_3d)
+        _h_follows_3d(True)
+        row = QHBoxLayout()
         self.lig_btn = QPushButton("Prepare ligands")
         self.lig_btn.clicked.connect(self._prepare_ligands)
-        gl.addWidget(self.lig_btn)
+        row.addWidget(self.lig_btn)
+        self.lig_export_btn = QPushButton("Export to Inputs tab")
+        self.lig_export_btn.setToolTip("Lists the prepared PDBQT files on the Inputs tab.")
+        self.lig_export_btn.setEnabled(False)
+        self.lig_export_btn.clicked.connect(self._export_ligands)
+        row.addWidget(self.lig_export_btn)
+        row.addStretch(1)
+        gl.addLayout(row)
+        self._prepared_files = []
         self.lig_result = QLabel("")
         self.lig_result.setWordWrap(True)
         gl.addWidget(self.lig_result)
@@ -127,7 +147,7 @@ class LigandTab(QWidget):
         self.lig_result.setStyleSheet("")
         self.bar.setRange(0, 100)
         self.controller.prepare_ligands_async(inputs, os.path.join(base, "ligands"), os.path.join(base, "staging"),
-                                              self.lig_h_cb.isChecked())
+                                              self.lig_h_cb.isChecked(), self.lig_3d_cb.isChecked())
 
     def progress(self, payload):
         done, total = payload
@@ -147,5 +167,13 @@ class LigandTab(QWidget):
             text += "\n⚠ %d failed: %s%s" % (len(bad), ", ".join(b[0] for b in bad[:5]), " …" if len(bad) > 5 else "")
         self.lig_result.setText(text)
         self.lig_result.setStyleSheet(OK_STYLE if n and not bad else (WARN_STYLE if n else BAD_STYLE))
-        if n and self.lig_add_cb.isChecked():
-            self.host._add_ligand_paths(res["files"])
+        self._prepared_files = list(res["files"])
+        self.lig_export_btn.setEnabled(bool(n))
+        if n:
+            self.lig_result.setText(text + "\nPress “Export to Inputs tab” to use them for docking.")
+
+    def _export_ligands(self):
+        if self._prepared_files:
+            self.host._add_ligand_paths(self._prepared_files)
+            self.lig_result.setText("✔ %d ligand(s) exported to the Inputs tab." % len(self._prepared_files))
+            self.lig_result.setStyleSheet(OK_STYLE)
